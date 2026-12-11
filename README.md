@@ -24,6 +24,25 @@ Evaluation code for **K-Culture-VQA**, a Korean-culture multiple-choice VQA benc
 
 ## 설치
 
+### 1. uv 설치
+
+이 프로젝트는 파이썬 패키지 관리 도구 [uv](https://docs.astral.sh/uv/)를 씁니다. 이미 있으면 건너뛰세요.
+
+```bash
+# macOS / Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Windows (PowerShell)
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+
+# 또는 pip으로
+pip install uv
+```
+
+설치 후 터미널을 새로 열고 `uv --version`으로 확인하세요.
+
+### 2. 평가 코드 설치
+
 ```bash
 git clone https://github.com/sogang-isds/k-culture-vqa-eval
 cd k-culture-vqa-eval
@@ -32,13 +51,29 @@ uv sync            # 또는 pip install -e .
 
 데이터셋은 공개되어 있지만 접근 승인이 필요합니다(gated). Hugging Face에서 접근을 요청한 뒤 `hf auth login`으로 로그인하세요. 이미 받아 둔 폴더가 있으면 `--data <폴더>`로 지정하면 됩니다.
 
+### 3. vLLM 설치 (모델 서버용, NVIDIA GPU가 있는 Linux)
+
+vLLM은 평가 코드와 **다른 가상환경**에 설치하세요. 평가 코드 폴더에서 `uv sync`를 하면 `pyproject.toml`에 없는 패키지가 지워지기 때문입니다.
+
+```bash
+uv venv ~/vllm-env --python 3.12 --seed
+source ~/vllm-env/bin/activate
+uv pip install vllm --torch-backend=auto   # 서버의 CUDA에 맞는 PyTorch를 자동으로 선택
+```
+
+- 원 실험과 같은 버전을 쓰려면 `uv pip install "vllm==0.19.1" --torch-backend=auto`로 설치하세요.
+- 다른 OpenAI 호환 서버(Ollama, LM Studio, OpenAI API 등)를 쓴다면 vLLM은 필요 없습니다.
+
 ## 사용법
 
 ### 1. 모델 서버 띄우기 (예: vLLM)
 
 ```bash
+source ~/vllm-env/bin/activate
 vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000
 ```
+
+다른 GPU를 쓰려면 `CUDA_VISIBLE_DEVICES=1 vllm serve ...`처럼 지정합니다. 서버는 이 터미널에 띄워 두고, 평가는 다른 터미널의 평가 코드 폴더에서 실행합니다.
 
 ### 2. 평가 실행
 
@@ -100,8 +135,15 @@ uv run pytest
 **Quick start.**
 
 ```bash
-uv sync
+curl -LsSf https://astral.sh/uv/install.sh | sh      # install uv
+uv sync                                              # install this package
+
+# model server in a separate env (NVIDIA GPU, Linux)
+uv venv ~/vllm-env --python 3.12 --seed && source ~/vllm-env/bin/activate
+uv pip install vllm --torch-backend=auto
 vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000
+
+# in another terminal, inside this repo
 uv run kvqa-eval run --model Qwen/Qwen2.5-VL-7B-Instruct --out results/qwen.jsonl
 uv run kvqa-eval report results/*.jsonl
 ```
