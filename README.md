@@ -1,8 +1,8 @@
 # K-Culture-VQA Evaluation
 
-[K-Culture-VQA](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-VQA) 벤치마크로 비전-언어 모델(VLM)의 한국 문화 이해를 평가하는 코드입니다.
+[English](README.en.md) | **한국어**
 
-Evaluation code for **K-Culture-VQA**, a Korean-culture multiple-choice VQA benchmark (516 items, one image + dialogue + question + four options each). English summary [below](#english).
+[K-Culture-VQA](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-VQA) 벤치마크로 비전-언어 모델(VLM)의 한국 문화 이해를 평가하는 코드입니다.
 
 ## 무엇을 하나요
 
@@ -193,30 +193,6 @@ uv run kvqa-eval prompts --limit 1
 ```bash
 uv run pytest
 ```
-
-## English
-
-**What it does.** Loads K-Culture-VQA (local folder or the gated Hub repo `SOGANG-ISDS/K-Culture-VQA`), builds the exact prompts used in the original experiments, asks each question four times with the options cyclically shifted, calls any OpenAI-compatible endpoint (`vllm serve`, OpenAI, ...), and reports accuracy per model / condition / story type plus paired qid-level bootstrap 95% CIs for the difference between two conditions.
-
-**Conditions.** `dialogue` (text only) and `image_dialogue` (image + dialogue) reproduce the original setup; `question` and `image_question` drop the dialogue for diagnostics. The dialogue is part of the task input.
-
-**Quick start.**
-
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh      # install uv
-uv sync --extra vllm                                 # this package + vLLM (Linux, CUDA 13 driver)
-uv run vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000 \
-    --max-model-len 8192 --limit-mm-per-prompt '{"image": 1}'   # fits one 24GB GPU
-# if FlashInfer fails to build with an old CUDA toolkit: prefix VLLM_USE_FLASHINFER_SAMPLER=0
-
-# in another terminal, inside this repo
-uv run kvqa-eval run --model Qwen/Qwen2.5-VL-7B-Instruct --out results/qwen.jsonl
-uv run kvqa-eval report results/*.jsonl
-```
-
-Responses with no extractable A–D letter are scored wrong and counted as `invalid`; backend errors abort the run and are never scored. Re-running with the same `--out` resumes.
-
-**Reference results.** See [참고 결과](#참고-결과) for accuracies of nine open VLMs that fit on one or two 24GB GPUs (best: Qwen3.5-9B, 91.33 → 92.83 with the image), and the per-model vLLM options table under [usage](#1-모델-서버-띄우기-예-vllm) (e.g. `--max-num-seqs 64` for Qwen3.5, `--attention-backend TRITON_ATTN` for gemma-3, a larger `--encoder-cache-size` for VARCO).
 
 ## 라이선스 / License
 
