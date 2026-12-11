@@ -36,7 +36,7 @@ def cmd_prompts(args) -> None:
 
 
 def cmd_run(args) -> None:
-    from .client import ChatClient
+    from .client import BackendError, ChatClient
     from .evaluate import run
 
     items = load_items(args.data)[: args.limit]
@@ -47,10 +47,14 @@ def cmd_run(args) -> None:
         max_tokens=args.max_tokens,
         max_tokens_field=args.max_tokens_field,
         extra_body=json.loads(args.extra_body) if args.extra_body else None,
+        server_wait=args.server_wait,
     )
     name = args.name or args.model
     print(f"{name}: {len(items)} items x {len(args.conditions)} conditions x {len(SHIFTS)} shifts -> {args.out}")
-    n = run(items, client.complete, name, Path(args.out), args.conditions, workers=args.workers)
+    try:
+        n = run(items, client.complete, name, Path(args.out), args.conditions, workers=args.workers)
+    except BackendError as e:
+        sys.exit(f"error: {e}")
     print(f"done: {n} new rows")
 
 
@@ -97,6 +101,8 @@ def main(argv: list[str] | None = None) -> None:
     sp.add_argument("--temperature", type=_temperature, default=0.0, help="'none' to omit")
     sp.add_argument("--max-tokens", type=int, default=32)
     sp.add_argument("--max-tokens-field", default="max_tokens", help="e.g. max_completion_tokens for newer OpenAI models")
+    sp.add_argument("--server-wait", type=float, default=120,
+                    help="seconds to keep retrying while the server is unreachable, e.g. restarting (default 120)")
     sp.add_argument("--extra-body", help='JSON merged into the request, e.g. \'{"chat_template_kwargs":{"enable_thinking":false}}\'')
     sp.set_defaults(func=cmd_run)
 

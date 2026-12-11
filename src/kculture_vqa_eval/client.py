@@ -30,7 +30,10 @@ class ChatClient:
         extra_body: dict | None = None,
         timeout: float = 300,
         retries: int = 3,
+        server_wait: float = 120,
     ):
+        """`server_wait`: how long to keep retrying while the server is unreachable
+        (e.g. restarting) before giving up. `retries`: attempts for 5xx/429 responses."""
         self.model = model
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.api_key = api_key or os.environ.get("OPENAI_API_KEY", "EMPTY")
@@ -40,6 +43,7 @@ class ChatClient:
         self.extra_body = extra_body or {}
         self.timeout = timeout
         self.retries = retries
+        self.server_wait = server_wait
 
     def _payload(self, prompt: str, image: Path | None) -> dict:
         content: list[dict] = []
@@ -57,14 +61,28 @@ class ChatClient:
     def complete(self, prompt: str, image: Path | None = None) -> str:
         data = json.dumps(self._payload(prompt, image)).encode()
         headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self.api_key}"}
-        last: Exception | None = None
-        for attempt in range(self.retries):
+        start = time.monotonic()
+        server_errors = 0
+        delay = 1.0
+        while True:
             try:
                 req = urllib.request.Request(self.url, data=data, headers=headers)
                 with urllib.request.urlopen(req, timeout=self.timeout) as r:
                     out = json.load(r)
                 return out["choices"][0]["message"].get("content") or ""
-            except (urllib.error.URLError, TimeoutError, KeyError, json.JSONDecodeError) as e:
-                last = e
-                time.sleep(2**attempt)
-        raise BackendError(f"{self.url}: {last}")
+            except urllib.error.HTTPError as e:
+                detail = e.read().decode(errors="replace")[:500]
+                # 4xx (bad model name, bad request, auth) will not fix itself: fail now.
+                if e.code != 429 and e.code < 500:
+                    raise BackendError(f"{self.url}: HTTP {e.code}: {detail}") from e
+                server_errors += 1
+                if server_errors >= self.retries:
+                    raise BackendError(f"{self.url}: HTTP {e.code} after {server_errors} tries: {detail}") from e
+            except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+                # Unreachable (refused, reset, timeout): the server may be starting or restarting.
+                if time.monotonic() - start >= self.server_wait:
+                    raise BackendError(f"{self.url}: unreachable for {self.server_wait:.0f}s: {e}") from e
+            except (KeyError, IndexError, json.JSONDecodeError) as e:
+                raise BackendError(f"{self.url}: unexpected response: {e!r}") from e
+            time.sleep(delay)
+            delay = min(delay * 2, 10.0)

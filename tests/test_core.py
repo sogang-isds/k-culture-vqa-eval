@@ -101,3 +101,101 @@ def test_report_accuracy_and_paired_delta():
     assert d["delta"] == 0.25 and d["a_better_qids"] == 1 and d["tie_qids"] == 1
     assert d["ci95_low"] <= 0.25 <= d["ci95_high"]
     assert d == paired_delta(rows, "m", "image_dialogue", "dialogue", samples=2000, seed=1)  # deterministic
+
+
+def test_backend_error_cancels_pending_and_keeps_finished_rows(tmp_path: Path):
+    from kculture_vqa_eval.client import BackendError
+
+    items = [Item(**{**ITEM.__dict__, "qid": str(i)}) for i in range(10)]  # 40 jobs
+    calls = []
+
+    def flaky(prompt, image):
+        import time
+
+        calls.append(prompt)
+        time.sleep(0.05)  # like a real request: gives the runner time to cancel the rest
+        if len(calls) == 3:
+            raise BackendError("server down")
+        return "C"
+
+    out = tmp_path / "r.jsonl"
+    with pytest.raises(BackendError):
+        run(items, flaky, "m", out, ["dialogue"], workers=1, progress=False)
+    assert len(calls) < 40  # pending requests were cancelled
+    assert len(out.read_text().splitlines()) == len(calls) - 1  # every successful answer was saved
+
+    saved = len(out.read_text().splitlines())
+    assert run(items, lambda p, i: "C", "m", out, ["dialogue"], workers=1, progress=False) == 40 - saved
+    assert len(out.read_text().splitlines()) == 40  # resume fills the rest
+
+
+def _serve(port, status=200, body=None):
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            payload = json.dumps(body or {"choices": [{"message": {"content": "B"}}]}).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(payload)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def _free_port():
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_client_waits_for_server_that_starts_late():
+    import threading
+
+    from kculture_vqa_eval.client import ChatClient
+
+    port = _free_port()
+    servers = []
+    timer = threading.Timer(1.5, lambda: servers.append(_serve(port)))
+    timer.start()
+    try:
+        client = ChatClient("m", base_url=f"http://127.0.0.1:{port}/v1", server_wait=20)
+        assert client.complete("hi") == "B"
+    finally:
+        timer.join()
+        for s in servers:
+            s.shutdown()
+
+
+def test_client_gives_up_when_server_stays_down():
+    import time
+
+    from kculture_vqa_eval.client import BackendError, ChatClient
+
+    client = ChatClient("m", base_url=f"http://127.0.0.1:{_free_port()}/v1", server_wait=1)
+    t = time.monotonic()
+    with pytest.raises(BackendError, match="unreachable"):
+        client.complete("hi")
+    assert time.monotonic() - t < 10
+
+
+def test_client_fails_fast_on_4xx():
+    from kculture_vqa_eval.client import BackendError, ChatClient
+
+    port = _free_port()
+    srv = _serve(port, status=404, body={"error": "model not found"})
+    try:
+        client = ChatClient("nope", base_url=f"http://127.0.0.1:{port}/v1", server_wait=60)
+        with pytest.raises(BackendError, match="HTTP 404"):
+            client.complete("hi")
+    finally:
+        srv.shutdown()

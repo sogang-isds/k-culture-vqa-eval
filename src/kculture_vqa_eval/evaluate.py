@@ -70,20 +70,42 @@ def run(
     workers: int = 4,
     progress: bool = True,
 ) -> int:
-    """Evaluate and append rows to `out`. Returns the number of new rows written."""
+    """Evaluate and append rows to `out`. Returns the number of new rows written.
+
+    On the first backend error, requests not yet started are cancelled, answers that
+    still arrive from in-flight requests are saved, and then the error is re-raised.
+    """
     out.parent.mkdir(parents=True, exist_ok=True)
     skip = done_keys(out, model)
     jobs = [j for j in iter_jobs(items, conditions, shifts) if (j["item"].qid, j["condition"], j["shift"]) not in skip]
     if not jobs:
         return 0
     written = 0
-    with out.open("a", encoding="utf-8") as f, ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {pool.submit(complete, j["prompt"], j["image"]): j for j in jobs}
-        for fut in as_completed(futures):
-            row = make_row(futures[fut], model, fut.result())  # BackendError propagates
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
-            f.flush()
-            written += 1
-            if progress and written % 50 == 0:
-                print(f"  {written}/{len(jobs)}", flush=True)
+    error: BaseException | None = None
+    pool = ThreadPoolExecutor(max_workers=workers)
+    try:
+        with out.open("a", encoding="utf-8") as f:
+            futures = {pool.submit(complete, j["prompt"], j["image"]): j for j in jobs}
+            for fut in as_completed(futures):
+                if fut.cancelled():
+                    continue
+                exc = fut.exception()
+                if exc is not None:
+                    if error is None:
+                        error = exc
+                        for other in futures:
+                            other.cancel()  # only affects requests that have not started
+                    continue
+                row = make_row(futures[fut], model, fut.result())
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                f.flush()
+                written += 1
+                if progress and written % 50 == 0:
+                    print(f"  {written}/{len(jobs)}", flush=True)
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+    if error is not None:
+        if progress:
+            print(f"stopped after {written} new rows; fix the problem and re-run the same command to resume", flush=True)
+        raise error
     return written
