@@ -71,10 +71,30 @@ uv sync --extra vllm
 ### 1. 모델 서버 띄우기 (예: vLLM)
 
 ```bash
-uv run vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000
+CUDA_VISIBLE_DEVICES=0 uv run vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000 \
+    --max-model-len 8192 \
+    --limit-mm-per-prompt '{"image": 1}'
 ```
 
-다른 GPU를 쓰려면 `CUDA_VISIBLE_DEVICES=1 uv run vllm serve ...`처럼 지정합니다. 서버는 이 터미널에 띄워 두고, 평가는 다른 터미널의 같은 폴더에서 실행합니다.
+7–8B 모델은 24GB GPU 1장(예: RTX A5000)으로 충분합니다. 서버는 이 터미널에 띄워 두고, 평가는 다른 터미널의 같은 폴더에서 실행합니다.
+
+| 옵션 | 설명 |
+|---|---|
+| `CUDA_VISIBLE_DEVICES=0` | 쓸 GPU 번호. `nvidia-smi`로 비어 있는 GPU를 확인하세요. |
+| `--max-model-len 8192` | 최대 입력+출력 길이. 이 평가는 이미지 1장(약 1,400토큰)과 짧은 대화라 8K면 충분합니다. 지정하지 않으면 모델 기본값(약 128K)만큼 메모리를 미리 잡아 24GB GPU에서 `CUDA out of memory`가 날 수 있습니다. |
+| `--limit-mm-per-prompt '{"image": 1}'` | 요청당 이미지 1장으로 제한해 미리 잡는 메모리를 줄입니다. |
+| `--tensor-parallel-size 2` | (선택) 모델을 GPU 2장에 나눠 올립니다. `CUDA_VISIBLE_DEVICES=0,1`과 함께 씁니다. 큰 모델이 1장에 안 들어갈 때 사용하세요. |
+
+**문제 해결**
+
+- `nvcc fatal : Unknown option '--compress-mode=size'` (FlashInfer 빌드 실패): 서버의 CUDA 툴킷(`/usr/local/cuda`)이 오래되어 FlashInfer 샘플러를 컴파일하지 못한 경우입니다. 앞에 `VLLM_USE_FLASHINFER_SAMPLER=0`을 붙여 끄세요. 이 평가는 temperature 0(가장 확률 높은 답 선택)이라 결과에 영향이 없습니다.
+
+  ```bash
+  VLLM_USE_FLASHINFER_SAMPLER=0 CUDA_VISIBLE_DEVICES=0 uv run vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000 \
+      --max-model-len 8192 --limit-mm-per-prompt '{"image": 1}'
+  ```
+
+- 여러 모델을 빨리 돌리려면 GPU를 묶기보다 GPU마다 서버를 하나씩 띄우세요(예: `CUDA_VISIBLE_DEVICES=1 ... --port 8001`). 평가할 때는 `--base-url http://localhost:8001/v1`처럼 포트를 맞춥니다.
 
 ### 2. 평가 실행
 
@@ -86,6 +106,7 @@ uv run kvqa-eval run --model Qwen/Qwen2.5-VL-7B-Instruct \
 - 기본은 `dialogue`, `image_dialogue` 두 조건 × 516문항 × 보기 순서 4가지 = 4,128회 호출입니다.
 - `--conditions image_question,question`처럼 조건을 고를 수 있습니다.
 - `--limit 10`으로 먼저 조금만 돌려 보세요.
+- `--workers 8`처럼 동시 요청 수를 늘리면 vLLM이 요청을 묶어 처리해 빨라집니다(기본 4).
 - 생성 설정 기본값은 원 실험과 같습니다(temperature 0, 최대 32토큰).
 - thinking 모드가 있는 모델은 `--extra-body '{"chat_template_kwargs":{"enable_thinking":false}}'`로 끕니다.
 - OpenAI 최신 모델은 `--base-url https://api.openai.com/v1 --max-tokens-field max_completion_tokens --temperature none`처럼 지정하고, `OPENAI_API_KEY` 환경변수를 설정합니다.
@@ -138,7 +159,9 @@ uv run pytest
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh      # install uv
 uv sync --extra vllm                                 # this package + vLLM (Linux, CUDA 13 driver)
-uv run vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000
+uv run vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000 \
+    --max-model-len 8192 --limit-mm-per-prompt '{"image": 1}'   # fits one 24GB GPU
+# if FlashInfer fails to build with an old CUDA toolkit: prefix VLLM_USE_FLASHINFER_SAMPLER=0
 
 # in another terminal, inside this repo
 uv run kvqa-eval run --model Qwen/Qwen2.5-VL-7B-Instruct --out results/qwen.jsonl
