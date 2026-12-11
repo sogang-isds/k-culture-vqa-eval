@@ -7,6 +7,10 @@ license = "Apache-2.0"
 requires-python = ">=3.10"
 dependencies = ["huggingface_hub>=0.23"]
 
+[project.optional-dependencies]
+# Model server in the same environment (Linux + NVIDIA GPU): `uv sync --extra vllm`
+vllm = ["vllm>=0.31; sys_platform == 'linux'"]
+
 [project.scripts]
 kvqa-eval = "kculture_vqa_eval.cli:main"
 

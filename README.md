@@ -51,29 +51,30 @@ uv sync            # 또는 pip install -e .
 
 데이터셋은 공개되어 있지만 접근 승인이 필요합니다(gated). Hugging Face에서 접근을 요청한 뒤 `hf auth login`으로 로그인하세요. 이미 받아 둔 폴더가 있으면 `--data <폴더>`로 지정하면 됩니다.
 
-### 3. vLLM 설치 (모델 서버용, NVIDIA GPU가 있는 Linux)
+### 3. vLLM 함께 설치 (선택, NVIDIA GPU가 있는 Linux)
 
-vLLM은 평가 코드와 **다른 가상환경**에 설치하세요. 평가 코드 폴더에서 `uv sync`를 하면 `pyproject.toml`에 없는 패키지가 지워지기 때문입니다.
+모델 서버(vLLM)를 평가 코드와 **같은 환경**에 설치합니다.
 
 ```bash
-uv venv ~/vllm-env --python 3.12 --seed
-source ~/vllm-env/bin/activate
-uv pip install vllm --torch-backend=auto   # 서버의 CUDA에 맞는 PyTorch를 자동으로 선택
+uv sync --extra vllm
 ```
 
-- 원 실험과 같은 버전을 쓰려면 `uv pip install "vllm==0.19.1" --torch-backend=auto`로 설치하세요.
+- 나중에 `uv sync`를 다시 할 때도 `--extra vllm`을 붙이세요. 빼면 vLLM이 지워집니다. (`uv run`은 지우지 않습니다.)
+- PyPI의 vLLM과 PyTorch는 CUDA 13용입니다. `nvidia-smi` 오른쪽 위의 `CUDA Version`이 13.0 이상(드라이버 580 이상)이어야 합니다.
+- 드라이버가 더 오래되었다면 이 방법 대신 별도 환경에 `uv pip install vllm --torch-backend=auto`로 설치하세요. 서버의 CUDA에 맞는 PyTorch를 자동으로 고릅니다.
+- conda 등 다른 환경에 깔린 `vllm`을 그대로 부르면 버전이 섞여 `libcudart.so.13` 같은 오류가 날 수 있습니다. 아래처럼 항상 `uv run`으로 실행하세요.
 - 다른 OpenAI 호환 서버(Ollama, LM Studio, OpenAI API 등)를 쓴다면 vLLM은 필요 없습니다.
+- 참고로 원 실험은 vLLM 0.19.1로 돌렸습니다.
 
 ## 사용법
 
 ### 1. 모델 서버 띄우기 (예: vLLM)
 
 ```bash
-source ~/vllm-env/bin/activate
-vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000
+uv run vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000
 ```
 
-다른 GPU를 쓰려면 `CUDA_VISIBLE_DEVICES=1 vllm serve ...`처럼 지정합니다. 서버는 이 터미널에 띄워 두고, 평가는 다른 터미널의 평가 코드 폴더에서 실행합니다.
+다른 GPU를 쓰려면 `CUDA_VISIBLE_DEVICES=1 uv run vllm serve ...`처럼 지정합니다. 서버는 이 터미널에 띄워 두고, 평가는 다른 터미널의 같은 폴더에서 실행합니다.
 
 ### 2. 평가 실행
 
@@ -136,12 +137,8 @@ uv run pytest
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh      # install uv
-uv sync                                              # install this package
-
-# model server in a separate env (NVIDIA GPU, Linux)
-uv venv ~/vllm-env --python 3.12 --seed && source ~/vllm-env/bin/activate
-uv pip install vllm --torch-backend=auto
-vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000
+uv sync --extra vllm                                 # this package + vLLM (Linux, CUDA 13 driver)
+uv run vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000
 
 # in another terminal, inside this repo
 uv run kvqa-eval run --model Qwen/Qwen2.5-VL-7B-Instruct --out results/qwen.jsonl
