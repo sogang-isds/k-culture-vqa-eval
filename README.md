@@ -1,0 +1,119 @@
+# K-Culture-VQA Evaluation
+
+[K-Culture-VQA](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-VQA) 벤치마크로 비전-언어 모델(VLM)의 한국 문화 이해를 평가하는 코드입니다.
+
+Evaluation code for **K-Culture-VQA**, a Korean-culture multiple-choice VQA benchmark (516 items, one image + dialogue + question + four options each). English summary [below](#english).
+
+## 무엇을 하나요
+
+- 데이터셋을 불러와 원래 실험과 **글자 하나까지 같은 프롬프트**를 만듭니다.
+- 보기 순서를 4가지로 돌려 가며(cyclic shift 0–3) 물어봅니다. 보기 위치에 따른 치우침을 상쇄하기 위해서입니다.
+- OpenAI 호환 API(`vllm serve`, OpenAI 등)로 모델을 호출하고 결과를 JSONL로 저장합니다. 중간에 끊겨도 다시 실행하면 이어서 합니다.
+- 조건별·이야기 유형별 정확도와, 두 조건 간 차이의 95% 신뢰구간(문항 단위 paired bootstrap)을 계산합니다.
+
+## 평가 조건
+
+| 조건 | 입력 | 비고 |
+|---|---|---|
+| `dialogue` | 대화 + 질문 + 보기 | 원 실험 조건 (텍스트만) |
+| `image_dialogue` | 이미지 + 대화 + 질문 + 보기 | 원 실험 조건 (기본 비교 대상) |
+| `question` | 질문 + 보기 | 추가 진단용 |
+| `image_question` | 이미지 + 질문 + 보기 | 추가 진단용 (이미지만으로 풀 수 있는지) |
+
+대화도 입력의 일부입니다. 이미지와 질문만으로는 원래와 다른 과제가 됩니다.
+
+## 설치
+
+```bash
+git clone https://github.com/sogang-isds/k-culture-vqa-eval
+cd k-culture-vqa-eval
+uv sync            # 또는 pip install -e .
+```
+
+데이터셋은 공개되어 있지만 접근 승인이 필요합니다(gated). Hugging Face에서 접근을 요청한 뒤 `hf auth login`으로 로그인하세요. 이미 받아 둔 폴더가 있으면 `--data <폴더>`로 지정하면 됩니다.
+
+## 사용법
+
+### 1. 모델 서버 띄우기 (예: vLLM)
+
+```bash
+vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000
+```
+
+### 2. 평가 실행
+
+```bash
+uv run kvqa-eval run --model Qwen/Qwen2.5-VL-7B-Instruct \
+    --base-url http://localhost:8000/v1 --out results/qwen2.5-vl-7b.jsonl
+```
+
+- 기본은 `dialogue`, `image_dialogue` 두 조건 × 516문항 × 보기 순서 4가지 = 4,128회 호출입니다.
+- `--conditions image_question,question`처럼 조건을 고를 수 있습니다.
+- `--limit 10`으로 먼저 조금만 돌려 보세요.
+- 생성 설정 기본값은 원 실험과 같습니다(temperature 0, 최대 32토큰).
+- thinking 모드가 있는 모델은 `--extra-body '{"chat_template_kwargs":{"enable_thinking":false}}'`로 끕니다.
+- OpenAI 최신 모델은 `--base-url https://api.openai.com/v1 --max-tokens-field max_completion_tokens --temperature none`처럼 지정하고, `OPENAI_API_KEY` 환경변수를 설정합니다.
+
+### 3. 결과 집계
+
+```bash
+uv run kvqa-eval report results/*.jsonl
+uv run kvqa-eval report results/*.jsonl --compare image_question,question --json
+```
+
+모델 · 조건 · 이야기 유형(`single_event`, `sequential_or_multi_scene`, `simultaneous_multi_action`)별 정확도와, `--compare A,B`로 지정한 두 조건의 정확도 차이(A − B)와 95% 신뢰구간을 출력합니다.
+
+### 프롬프트만 확인하기
+
+```bash
+uv run kvqa-eval prompts --limit 1
+```
+
+## 채점 규칙
+
+- 응답에서 A–D 중 하나를 뽑습니다. 뽑지 못하면 **오답**으로 셉니다(`invalid` 개수는 따로 보고).
+- 서버 오류(네트워크·HTTP)는 결과에 쓰지 않고 실행을 멈춥니다. 오류가 점수에 섞이지 않게 하기 위해서입니다.
+- 원 실험의 응답 24,768개에 이 코드의 정답 추출을 다시 적용하면 24,755개(99.95%)가 원래 추출 결과와 같습니다. 다른 13개는 모두 32토큰 안에 답을 내지 못하고 끊긴 `<think>` 응답으로, 이 코드는 오답으로 셉니다.
+
+## 결과 파일 형식
+
+한 줄에 응답 하나:
+
+```json
+{"model": "...", "qid": "1", "condition": "image_dialogue", "shift": 0, "story_type": "sequential_or_multi_scene",
+ "category": "Music, Sports and Arts", "gold": "A", "pred": "A", "correct": true, "invalid": false,
+ "raw_output": "A", "prompt_sha256": "..."}
+```
+
+## 테스트
+
+```bash
+uv run pytest
+```
+
+## English
+
+**What it does.** Loads K-Culture-VQA (local folder or the gated Hub repo `SOGANG-ISDS/K-Culture-VQA`), builds the exact prompts used in the original experiments, asks each question four times with the options cyclically shifted, calls any OpenAI-compatible endpoint (`vllm serve`, OpenAI, ...), and reports accuracy per model / condition / story type plus paired qid-level bootstrap 95% CIs for the difference between two conditions.
+
+**Conditions.** `dialogue` (text only) and `image_dialogue` (image + dialogue) reproduce the original setup; `question` and `image_question` drop the dialogue for diagnostics. The dialogue is part of the task input.
+
+**Quick start.**
+
+```bash
+uv sync
+vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000
+uv run kvqa-eval run --model Qwen/Qwen2.5-VL-7B-Instruct --out results/qwen.jsonl
+uv run kvqa-eval report results/*.jsonl
+```
+
+Responses with no extractable A–D letter are scored wrong and counted as `invalid`; backend errors abort the run and are never scored. Re-running with the same `--out` resumes.
+
+## 라이선스 / License
+
+Apache-2.0. 데이터셋의 이용 조건은 [데이터셋 카드](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-VQA)를 따릅니다.
+
+## 사사 / Acknowledgment
+
+본 연구는 대한민국 정부(과학기술정보통신부)의 재원으로 정보통신기획평가원(IITP)의 지원을 받아 수행되었습니다 (No. RS-2024-00343989, 사회적·윤리적 학습을 위한 데이터 특성 및 생성 AI 모델의 윤리성 강화 기술 개발).
+
+This work was supported by the Institute of Information & Communications Technology Planning & Evaluation (IITP) grant funded by the Korea government (MSIT) (No. RS-2024-00343989, Enhancing the Ethics of Data Characteristics and Generation AI Models for Social and Ethical Learning).
