@@ -96,6 +96,28 @@ CUDA_VISIBLE_DEVICES=0 uv run vllm serve Qwen/Qwen2.5-VL-7B-Instruct --port 8000
 
 - 여러 모델을 빨리 돌리려면 GPU를 묶기보다 GPU마다 서버를 하나씩 띄우세요(예: `CUDA_VISIBLE_DEVICES=1 ... --port 8001`). 평가할 때는 `--base-url http://localhost:8001/v1`처럼 포트를 맞춥니다.
 
+**모델별 서버 설정** (vLLM 0.35.0, RTX A5000 24GB 기준)
+
+모든 모델에 위의 기본 옵션(`--max-model-len 8192 --limit-mm-per-prompt '{"image": 1}'`)을 쓰고, 아래 모델만 옵션을 더하거나 바꿨습니다.
+
+| 모델 | GPU | 추가 서버 옵션 | 추가 평가 옵션 |
+|---|---|---|---|
+| `Qwen/Qwen2.5-VL-7B-Instruct` | 1 | – | – |
+| `Qwen/Qwen3-VL-8B-Instruct` | 1 | – | – |
+| `Qwen/Qwen3.5-9B` | 1 | `--max-num-seqs 64` | `--extra-body '{"chat_template_kwargs":{"enable_thinking":false}}'` |
+| `OpenGVLab/InternVL3_5-8B-HF` | 1 | – | – |
+| `google/gemma-4-E4B-it` | 1 | – | – |
+| `HuggingFaceM4/Idefics3-8B-Llama3` | 1 | – | – |
+| `CohereLabs/aya-vision-8b` | 1 | – | – |
+| `google/gemma-3-12b-it` | 2 | `--tensor-parallel-size 2 --attention-backend TRITON_ATTN` | – |
+| `NCSOFT/VARCO-VISION-2.0-14B` | 2 | `--tensor-parallel-size 2 --max-model-len 16384 --max-num-batched-tokens 16384 --encoder-cache-size 16384` | – |
+
+- **Qwen3.5-9B**: 기본값(동시 처리 256개)으로 띄우면 `max_num_seqs (256) exceeds ... Mamba cache blocks` 오류로 서버가 뜨지 않습니다. 동시 처리 수를 64로 줄이세요. thinking 모드도 꺼야 32토큰 안에 답을 냅니다.
+- **gemma-3-12b**: 기본 어텐션(FlashInfer)이 이 모델의 크기(head_dim 256)를 오래된 CUDA 툴킷으로 빌드하지 못해 서버가 죽습니다. `--attention-backend TRITON_ATTN`으로 바꾸면 됩니다.
+- **VARCO-VISION-2.0-14B**: 큰 이미지는 이미지 토큰이 5,800개가 넘어 기본 인코더 캐시보다 커지고, 그 요청은 HTTP 400으로 거절됩니다. 캐시와 배치 토큰 수를 16K로 늘리세요.
+- `naver-hyperclovax/HyperCLOVAX-SEED-Omni-8B`는 vLLM 0.35.0에서 음성 처리 부분(`audio_model`)을 불러오지 못해 서버가 뜨지 않았습니다.
+- 모델을 처음 띄울 때는 내려받느라 몇 분에서 수십 분이 걸립니다. 미리 `uv run hf download <모델>`로 받아 두면 서버가 바로 뜹니다. gemma·aya 등 일부 모델은 Hugging Face 모델 페이지에서 이용 동의가 필요합니다.
+
 ### 2. 평가 실행
 
 ```bash
@@ -125,6 +147,27 @@ uv run kvqa-eval report results/*.jsonl --compare image_question,question --json
 ```bash
 uv run kvqa-eval prompts --limit 1
 ```
+
+## 참고 결과
+
+이 코드로 24GB GPU 1–2장에 올라가는 공개 모델들을 평가한 결과입니다. 기본 설정(temperature 0, 최대 32토큰, 보기 순서 4가지)으로 모델마다 4,128회 호출했습니다. 서버 설정은 [모델별 서버 설정](#1-모델-서버-띄우기-예-vllm)을 따랐습니다.
+
+| 모델 | 대화만 (`dialogue`) | 이미지 + 대화 (`image_dialogue`) | 이미지 효과 [95% CI] |
+|---|---:|---:|---|
+| Qwen3.5-9B | **91.33** | **92.83** | **+1.5** [+0.5, +2.6] |
+| gemma-3-12b-it | 90.16 | 90.50 | +0.3 [−0.8, +1.6] |
+| gemma-4-E4B-it | 89.49 | 90.26 | +0.8 [−0.3, +1.8] |
+| VARCO-VISION-2.0-14B | 89.24 | 90.16 | +0.9 [−0.4, +2.3] |
+| InternVL3.5-8B | 89.49 | 90.07 | +0.6 [−0.6, +1.8] |
+| Qwen3-VL-8B-Instruct | 88.08 | 89.63 | **+1.6** [+0.3, +2.8] |
+| Qwen2.5-VL-7B-Instruct | 86.43 | 88.86 | **+2.4** [+1.3, +3.6] |
+| Idefics3-8B-Llama3 | 85.71 | 85.22 | −0.5 [−2.1, +1.2] |
+| aya-vision-8b | 73.59 | 84.06 | **+10.5** [+8.0, +13.0] |
+
+- 정확도는 %, 이미지 효과는 `image_dialogue − dialogue`(%p)입니다. 신뢰구간은 문항 단위 paired bootstrap입니다. 굵게 표시한 효과는 신뢰구간에 0이 들어가지 않는, 즉 통계적으로 뚜렷한 차이입니다.
+- 같은 명령으로 다시 재면 `uv run kvqa-eval report results/*.jsonl`로 이 표의 숫자를 얻을 수 있습니다. vLLM 버전이나 GPU가 다르면 0.1–0.2%p 정도 달라질 수 있습니다.
+- **aya-vision-8b**의 `dialogue` 결과에는 답(A–D) 대신 설명부터 쓰다가 32토큰에서 잘린 응답이 284개(14%) 있어 오답으로 셌습니다(`image_dialogue`는 4개). 큰 이미지 효과의 상당 부분은 이 응답 형식 차이 때문입니다.
+- **gemma-4-E4B-it**은 정보가 거의 없는 일부 문항에서 답을 거부해 `invalid`가 43개(두 조건 합) 나왔습니다.
 
 ## 채점 규칙
 
@@ -172,6 +215,8 @@ uv run kvqa-eval report results/*.jsonl
 ```
 
 Responses with no extractable A–D letter are scored wrong and counted as `invalid`; backend errors abort the run and are never scored. Re-running with the same `--out` resumes.
+
+**Reference results.** See [참고 결과](#참고-결과) for accuracies of nine open VLMs that fit on one or two 24GB GPUs (best: Qwen3.5-9B, 91.33 → 92.83 with the image), and the per-model vLLM options table under [usage](#1-모델-서버-띄우기-예-vllm) (e.g. `--max-num-seqs 64` for Qwen3.5, `--attention-backend TRITON_ATTN` for gemma-3, a larger `--encoder-cache-size` for VARCO).
 
 ## 라이선스 / License
 
