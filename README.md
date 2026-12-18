@@ -4,6 +4,16 @@
 
 [K-Culture-VQA](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-VQA) 벤치마크로 비전-언어 모델(VLM)의 한국 문화 이해를 평가하는 코드입니다.
 
+## 관련 데이터셋
+
+| 데이터셋 | 내용 |
+|---|---|
+| [SOGANG-ISDS/K-Culture-VQA](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-VQA) | 평가셋 514문항 (`test`) |
+| [SOGANG-ISDS/K-Culture-VQA-Train](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-VQA-Train) | 학습셋 1,000문항 (`train`, 정답 해설 포함) |
+| [SOGANG-ISDS/K-Culture-Desc](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-Desc) | 2차년도 텍스트 객관식 데이터 (시나리오·해설) |
+
+학습셋도 같은 형식이라 `--data SOGANG-ISDS/K-Culture-VQA-Train`으로 이 코드에 바로 넣을 수 있습니다.
+
 ## 무엇을 하나요
 
 - 데이터셋을 불러와 원래 실험과 **글자 하나까지 같은 프롬프트**를 만듭니다.

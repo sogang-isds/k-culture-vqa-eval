@@ -4,6 +4,16 @@
 
 Evaluation code for [K-Culture-VQA](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-VQA), a benchmark that measures how well vision-language models (VLMs) understand Korean culture. The current version (v2.0 update) has 514 multiple-choice items, each with one image, a dialogue, a question, and four options.
 
+## Related datasets
+
+| Dataset | Contents |
+|---|---|
+| [SOGANG-ISDS/K-Culture-VQA](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-VQA) | Evaluation set, 514 items (`test`) |
+| [SOGANG-ISDS/K-Culture-VQA-Train](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-VQA-Train) | Training set, 1,000 items (`train`, with answer explanations) |
+| [SOGANG-ISDS/K-Culture-Desc](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-Desc) | Year-2 text multiple-choice data (scenarios and explanations) |
+
+The training set uses the same format, so it can be passed to this code with `--data SOGANG-ISDS/K-Culture-VQA-Train`.
+
 ## What it does
 
 - Loads the dataset and builds prompts **identical, character for character,** to those of the original experiments.
