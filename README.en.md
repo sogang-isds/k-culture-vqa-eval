@@ -169,27 +169,6 @@ Open models that fit on one or two 24GB GPUs, evaluated with this code on the **
 - **aya-vision-8b** under `dialogue` produced 288 responses (14%) that started explaining instead of giving a letter and were cut off at 32 tokens; they are scored wrong (only 4 under `image_dialogue`). Much of its large image effect comes from this difference in answer format.
 - **gemma-4-E4B-it** refused to answer some low-information items, giving 12 `invalid` responses across both conditions.
 
-### Results by subset
-
-Subsets as defined in the [dataset card](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-VQA). Each cell is `dialogue only → image + dialogue` accuracy (%).
-
-| Model | Image-dependent 64 | Difficulty 43 | Rest 412 |
-|---|---|---|---|
-| Qwen3.5-9B | 48.4 → 87.1 | 93.0 → 100.0 | 98.0 → 98.7 |
-| Qwen3-VL-8B-Instruct | 40.2 → 91.8 | 87.2 → 93.6 | 98.2 → 98.5 |
-| gemma-3-12b-it | 50.0 → 78.5 | 84.9 → 86.6 | 97.5 → 97.7 |
-| gemma-4-E4B-it | 50.4 → 71.1 | 85.5 → 89.5 | 98.0 → 98.5 |
-| VARCO-VISION-2.0-14B | 50.0 → 86.3 | 80.2 → 80.2 | 96.0 → 95.6 |
-| InternVL3.5-8B | 36.7 → 72.7 | 61.0 → 64.5 | 97.4 → 96.4 |
-| Qwen2.5-VL-7B-Instruct | 37.5 → 74.2 | 53.5 → 54.1 | 93.5 → 95.0 |
-| Idefics3-8B-Llama3 | 32.4 → 62.5 | 51.7 → 48.3 | 92.9 → 90.3 |
-| aya-vision-8b | 19.5 → 53.5 | 37.8 → 45.9 | 79.9 → 90.9 |
-| Mean of 9 | 40.6 → 75.3 | 70.5 → 73.6 | 94.6 → 95.7 |
-
-- **Image-dependent** items average 40.6% from the dialogue alone (25% is chance) and 75.3% with the image. Most of the overall image effect comes from these 64 items.
-- **Difficulty** items have harder distractors and spread the models widely (45.9–100% with the image). The distractors were chosen from the gap between InternVL3.5-8B / Qwen2.5-VL-7B and Qwen3-VL-8B / Qwen3.5-9B, so these four models' difficulty scores may be biased up or down relative to other models.
-- The two subsets share 5 items. "Rest" is every item in neither subset.
-
 <details>
 <summary>Earlier results: v1 (516 items)</summary>
 
