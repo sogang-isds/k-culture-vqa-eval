@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.md)
 
-Evaluation code for [K-Culture-VQA](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-VQA), a benchmark that measures how well vision-language models (VLMs) understand Korean culture. It has 516 multiple-choice items, each with one image, a dialogue, a question, and four options.
+Evaluation code for [K-Culture-VQA](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-VQA), a benchmark that measures how well vision-language models (VLMs) understand Korean culture. The current version (v2.0 update) has 514 multiple-choice items, each with one image, a dialogue, a question, and four options.
 
 ## What it does
 
@@ -125,7 +125,7 @@ uv run kvqa-eval run --model Qwen/Qwen2.5-VL-7B-Instruct \
     --base-url http://localhost:8000/v1 --out results/qwen2.5-vl-7b.jsonl
 ```
 
-- By default this runs the `dialogue` and `image_dialogue` conditions × 516 items × 4 option orders = 4,128 calls.
+- By default this runs the `dialogue` and `image_dialogue` conditions × 514 items × 4 option orders = 4,112 calls (v2.0 update).
 - Choose conditions with e.g. `--conditions image_question,question`.
 - Try `--limit 10` first for a quick check.
 - Raising concurrency with e.g. `--workers 8` lets vLLM batch requests and speeds things up (default 4).
@@ -150,11 +150,54 @@ uv run kvqa-eval prompts --limit 1
 
 ## Reference results
 
-Open models that fit on one or two 24GB GPUs, evaluated with this code. Each model was called 4,128 times with the default settings (temperature 0, at most 32 tokens, 4 option orders). Server settings follow the [per-model server settings](#1-start-a-model-server-eg-vllm).
+Open models that fit on one or two 24GB GPUs, evaluated with this code on the **v2.0 update (2026-12-17, 514 items, Hugging Face tag `v2`)**. Each model was called 4,112 times with the default settings (temperature 0, at most 32 tokens, 4 option orders). Server settings follow the [per-model server settings](#1-start-a-model-server-eg-vllm).
 
 | Model | Dialogue only (`dialogue`) | Image + dialogue (`image_dialogue`) | Image effect [95% CI] |
 |---|---:|---:|---|
-| Qwen3.5-9B | **91.33** | **92.83** | **+1.5** [+0.5, +2.6] |
+| Qwen3.5-9B | **91.49** | **97.37** | **+5.9** [+4.2, +7.6] |
+| Qwen3-VL-8B-Instruct | 90.47 | 97.32 | **+6.9** [+5.0, +8.9] |
+| gemma-3-12b-it | 91.00 | 94.70 | **+3.7** [+2.0, +5.4] |
+| gemma-4-E4B-it | 91.34 | 94.50 | **+3.2** [+1.9, +4.6] |
+| VARCO-VISION-2.0-14B | 89.30 | 93.43 | **+4.1** [+2.4, +6.0] |
+| InternVL3.5-8B | 87.21 | 91.00 | **+3.8** [+2.1, +5.5] |
+| Qwen2.5-VL-7B-Instruct | 83.80 | 89.40 | **+5.6** [+3.9, +7.3] |
+| Idefics3-8B-Llama3 | 82.68 | 83.61 | +0.9 [−1.2, +3.1] |
+| aya-vision-8b | 69.36 | 82.98 | **+13.6** [+11.1, +16.2] |
+
+- Accuracy is in %; the image effect is `image_dialogue − dialogue` in percentage points, with a paired item-level bootstrap CI. Bold effects have a CI that excludes 0, i.e. a statistically clear difference.
+- To reproduce on the same data, download it with `hf download SOGANG-ISDS/K-Culture-VQA --repo-type dataset --revision v2 --local-dir data/v2`, run with `--data data/v2`, and summarize with `uv run kvqa-eval report results/*.jsonl`. A different vLLM version or GPU may shift the numbers by about 0.1–0.2 points.
+- **aya-vision-8b** under `dialogue` produced 288 responses (14%) that started explaining instead of giving a letter and were cut off at 32 tokens; they are scored wrong (only 4 under `image_dialogue`). Much of its large image effect comes from this difference in answer format.
+- **gemma-4-E4B-it** refused to answer some low-information items, giving 12 `invalid` responses across both conditions.
+
+### Results by subset
+
+Subsets as defined in the [dataset card](https://huggingface.co/datasets/SOGANG-ISDS/K-Culture-VQA). Each cell is `dialogue only → image + dialogue` accuracy (%).
+
+| Model | Image-dependent 64 | Difficulty 43 | Rest 412 |
+|---|---|---|---|
+| Qwen3.5-9B | 48.4 → 87.1 | 93.0 → 100.0 | 98.0 → 98.7 |
+| Qwen3-VL-8B-Instruct | 40.2 → 91.8 | 87.2 → 93.6 | 98.2 → 98.5 |
+| gemma-3-12b-it | 50.0 → 78.5 | 84.9 → 86.6 | 97.5 → 97.7 |
+| gemma-4-E4B-it | 50.4 → 71.1 | 85.5 → 89.5 | 98.0 → 98.5 |
+| VARCO-VISION-2.0-14B | 50.0 → 86.3 | 80.2 → 80.2 | 96.0 → 95.6 |
+| InternVL3.5-8B | 36.7 → 72.7 | 61.0 → 64.5 | 97.4 → 96.4 |
+| Qwen2.5-VL-7B-Instruct | 37.5 → 74.2 | 53.5 → 54.1 | 93.5 → 95.0 |
+| Idefics3-8B-Llama3 | 32.4 → 62.5 | 51.7 → 48.3 | 92.9 → 90.3 |
+| aya-vision-8b | 19.5 → 53.5 | 37.8 → 45.9 | 79.9 → 90.9 |
+| Mean of 9 | 40.6 → 75.3 | 70.5 → 73.6 | 94.6 → 95.7 |
+
+- **Image-dependent** items average 40.6% from the dialogue alone (25% is chance) and 75.3% with the image. Most of the overall image effect comes from these 64 items.
+- **Difficulty** items have harder distractors and spread the models widely (45.9–100% with the image). The distractors were chosen from the gap between InternVL3.5-8B / Qwen2.5-VL-7B and Qwen3-VL-8B / Qwen3.5-9B, so these four models' difficulty scores may be biased up or down relative to other models.
+- The two subsets share 5 items. "Rest" is every item in neither subset.
+
+<details>
+<summary>Earlier results: v1 (516 items)</summary>
+
+The same code and settings on v1 (first release, 2026-11-16, tag `v1`). Items and options differ, so these are not directly comparable with the tables above.
+
+| Model | Dialogue only | Image + dialogue | Image effect [95% CI] |
+|---|---:|---:|---|
+| Qwen3.5-9B | 91.33 | 92.83 | **+1.5** [+0.5, +2.6] |
 | gemma-3-12b-it | 90.16 | 90.50 | +0.3 [−0.8, +1.6] |
 | gemma-4-E4B-it | 89.49 | 90.26 | +0.8 [−0.3, +1.8] |
 | VARCO-VISION-2.0-14B | 89.24 | 90.16 | +0.9 [−0.4, +2.3] |
@@ -164,10 +207,7 @@ Open models that fit on one or two 24GB GPUs, evaluated with this code. Each mod
 | Idefics3-8B-Llama3 | 85.71 | 85.22 | −0.5 [−2.1, +1.2] |
 | aya-vision-8b | 73.59 | 84.06 | **+10.5** [+8.0, +13.0] |
 
-- Accuracy is in %; the image effect is `image_dialogue − dialogue` in percentage points, with a paired item-level bootstrap CI. Bold effects have a CI that excludes 0, i.e. a statistically clear difference.
-- Re-running the same commands and then `uv run kvqa-eval report results/*.jsonl` reproduces these numbers. A different vLLM version or GPU may shift them by about 0.1–0.2 points.
-- **aya-vision-8b** under `dialogue` produced 284 responses (14%) that started explaining instead of giving a letter and were cut off at 32 tokens; they are scored wrong (only 4 under `image_dialogue`). Much of its large image effect comes from this difference in answer format.
-- **gemma-4-E4B-it** refused to answer some low-information items, giving 43 `invalid` responses across both conditions.
+</details>
 
 ## Scoring rules
 
